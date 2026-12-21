@@ -42,3 +42,6 @@ html, body { margin: 0; height: 100%; font-family: var(--fuente); color: var(--i
 
 /* Mi ubicación */
 .yo-punto { width: 18px; height: 18px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(37, 99, 235, .35), 0 2px 6px rgba(0, 0, 0, .4); }
+.mapa-ubicacion { width: 40px; height: 40px; margin: 0 10px 10px 0; display: grid; place-items: center; border: 0; border-radius: 2px; background: #fff; color: #666; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); cursor: pointer; }
+.mapa-ubicacion:hover { color: #333; }
+.mapa-ubicacion.activo { color: #1a73e8; }

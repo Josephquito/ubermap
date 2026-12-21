@@ -85,34 +85,12 @@ export class App implements AfterViewInit {
   // --- mi ubicación ---
   yo = signal<{ lat: number; lon: number; prec: number } | null>(null);
   yoBuscando = signal(false);
-  yoError = signal('');
   private yoWatch: number | null = null;
   private yoCentrado = false;
+  private botonUbic?: HTMLButtonElement;
   private gYo?: google.maps.marker.AdvancedMarkerElement;
   private gYoCirculo?: google.maps.Circle;
   private lYo?: L.LayerGroup;
-
-  /** Zonas calientes (según Recogidas/Destinos y los filtros activos) ordenadas por cercanía a mi ubicación. */
-  zonasCerca = computed(() => {
-    const me = this.yo();
-    if (!me) return [];
-    const m = new Map<string, { n: number; gan: number; la: number; lo: number }>();
-    for (const v of this.filtrados()) {
-      const org = this.punto() === 'origen';
-      const lat = org ? v.oLat : v.dLat, lon = org ? v.oLon : v.dLon, z = org ? v.zona : v.zonaDestino;
-      if (lat === null || lon === null || z === '(sin dirección)') continue;
-      const a = m.get(z) ?? { n: 0, gan: 0, la: 0, lo: 0 };
-      a.n++; a.gan += v.ganancia; a.la += lat; a.lo += lon;
-      m.set(z, a);
-    }
-    const zonas = [...m.entries()].map(([zona, a]) => {
-      const lat = a.la / a.n, lon = a.lo / a.n;
-      return { zona, n: a.n, porViaje: a.gan / a.n, lat, lon, km: distKm(me, { lat, lon }) };
-    });
-    const max = Math.max(1, ...zonas.map((z) => z.n));
-    const calientes = zonas.filter((z) => z.n >= Math.max(2, Math.ceil(max * 0.3)));
-    return (calientes.length >= 3 ? calientes : zonas).sort((a, b) => a.km - b.km).slice(0, 4);
-  });
 
   // --- recorrido GPS (Overland) ---
   gpsOn = signal(false);
@@ -166,20 +144,6 @@ export class App implements AfterViewInit {
     return { n, gan, km, h, porKm: km ? gan / km : 0, porHora: h ? gan / h : 0, promedio: n ? gan / n : 0 };
   });
 
-  porZona = computed(() => {
-    const m = new Map<string, { n: number; gan: number; km: number; h: number }>();
-    for (const v of this.filtrados()) {
-      const z = this.punto() === 'origen' ? v.zona : v.zonaDestino;
-      const a = m.get(z) ?? { n: 0, gan: 0, km: 0, h: 0 };
-      a.n++; a.gan += v.ganancia; a.km += v.km; a.h += v.duracionMin / 60;
-      m.set(z, a);
-    }
-    return [...m.entries()]
-      .map(([zona, a]) => ({ zona, ...a, porKm: a.km ? a.gan / a.km : 0, porHora: a.h ? a.gan / a.h : 0 }))
-      .sort((a, b) => b.n - a.n || b.gan - a.gan)
-      .slice(0, 12);
-  });
-
   /** Estadísticas por día y por hora (todos los viajes con fecha, sin el filtro de día/hora). */
   porDia = computed(() => this.agrupar(7, (f) => this.dow(f)));
   porHora = computed(() => this.agrupar(24, (f) => f.getHours()));
@@ -227,6 +191,7 @@ export class App implements AfterViewInit {
       this.gOverlay = new GoogleMapsOverlay({ layers: [], interleaved: false, useDevicePixels: 1 }) // 1x: en retina dibuja 4 veces menos píxeles;
       this.gOverlay.setMap(this.g);
       this.g.addListener('click', (e: google.maps.MapMouseEvent) => e.latLng && this.clicMapa(e.latLng.lat(), e.latLng.lng()));
+      this.agregarBotonUbicacion();
       this.usaGoogle.set(true);
       this.mapaListo.set(true);
       return true;
@@ -258,11 +223,11 @@ export class App implements AfterViewInit {
   alternarYo() {
     if (this.yoWatch !== null || this.yo()) {
       if (this.yoWatch !== null) navigator.geolocation.clearWatch(this.yoWatch);
-      this.yoWatch = null; this.yo.set(null); this.yoBuscando.set(false); this.yoError.set(''); this.yoCentrado = false;
+      this.yoWatch = null; this.yo.set(null); this.yoBuscando.set(false); this.yoCentrado = false;
       return;
     }
     if (!navigator.geolocation) { this.usarUltimoOverland('Este navegador no tiene ubicación.'); return; }
-    this.yoBuscando.set(true); this.yoError.set('');
+    this.yoBuscando.set(true);
     this.yoWatch = navigator.geolocation.watchPosition(
       (p) => {
         this.yoBuscando.set(false);
@@ -290,12 +255,25 @@ export class App implements AfterViewInit {
       const min = ultimo ? (Date.now() - new Date(ultimo.ts).getTime()) / 60000 : Infinity;
       if (ultimo && min < 120) {
         this.yo.set({ lat: ultimo.lat, lon: ultimo.lon, prec: 20 });
-        this.yoError.set(`${motivo} Mostrando tu última posición de Overland (hace ${Math.round(min)} min).`);
+        this.mostrarAviso(`${motivo} Mostrando tu última posición de Overland (hace ${Math.round(min)} min).`);
         this.irAPunto(ultimo.lat, ultimo.lon, 14);
         return;
       }
     } catch { /* sin red */ }
-    this.yoError.set(motivo);
+    this.mostrarAviso(motivo);
+  }
+
+  /** Botón de ubicación dentro del mapa (abajo a la derecha), con el estilo de los controles de Google. */
+  private agregarBotonUbicacion() {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.title = 'Mi ubicación';
+    b.setAttribute('aria-label', 'Mi ubicación');
+    b.className = 'mapa-ubicacion';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>';
+    b.addEventListener('click', () => (this.yo() ? this.centrarYo() : this.alternarYo()));
+    this.g!.controls[google.maps.ControlPosition.RIGHT_BOTTOM].push(b);
+    this.botonUbic = b;
   }
 
   centrarYo() { const y = this.yo(); if (y) this.irAPunto(y.lat, y.lon, 15); }
@@ -307,6 +285,7 @@ export class App implements AfterViewInit {
 
   private pintarYo(y: { lat: number; lon: number; prec: number } | null) {
     if (!this.mapaListo()) return;
+    this.botonUbic?.classList.toggle('activo', !!y);
     if (this.g) {
       if (!y) { if (this.gYo) this.gYo.map = null; this.gYo = undefined; this.gYoCirculo?.setMap(null); this.gYoCirculo = undefined; return; }
       const pos = { lat: y.lat, lng: y.lon };
