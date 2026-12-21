@@ -10,43 +10,46 @@ datasource db {
 
 /// Un usuario de Uber (Joseph, Eri...). `id` es un slug estable: "joseph", "eri".
 model Perfil {
-  id     String  @id
-  nombre String
-  viajes Viaje[]
+  id           String        @id
+  nombre       String
+  viajes       Viaje[]
+  dispositivos Dispositivo[]
+  puntos       Punto[]
 }
 
 model Viaje {
-  id         Int      @id @default(autoincrement())
-  perfilId   String
-  perfil     Perfil   @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  id          Int     @id @default(autoincrement())
+  perfilId    String
+  perfil      Perfil  @relation(fields: [perfilId], references: [id], onDelete: Cascade)
   /// fecha|duración|km|ganancia (con #n si se repite). Identifica el viaje al reimportar.
-  clave      String
-  /// Hora local de Cuenca, sin zona horaria: "2026-12-10T13:30".
-  fecha      String?
-  servicio   String?
+  clave       String
+  /// Obligatoria. Hora local de Cuenca, sin zona horaria: "2026-12-10T13:30". Con `perfilId` identifica el viaje.
+  fecha       String
+  servicio    String?
   duracionMin Float
-  km         Float
-  origen     String
-  destino    String
-  zona       String
+  km          Float
+  origen      String
+  destino     String
+  zona        String
   zonaDestino String
-  ganancia   Float
-  bruto      Float?
+  ganancia    Float
+  bruto       Float?
 
   /// Ubicación sugerida por el geocodificador.
-  oAutoLat   Float?
-  oAutoLon   Float?
-  dAutoLat   Float?
-  dAutoLon   Float?
+  oAutoLat Float?
+  oAutoLon Float?
+  dAutoLat Float?
+  dAutoLon Float?
   /// Ubicación vigente: la marcada a mano, o la sugerida si no hay marca.
-  oLat       Float?
-  oLon       Float?
-  dLat       Float?
-  dLon       Float?
-  manualO    Boolean  @default(false)
-  manualD    Boolean  @default(false)
+  oLat     Float?
+  oLon     Float?
+  dLat     Float?
+  dLon     Float?
+  manualO  Boolean @default(false)
+  manualD  Boolean @default(false)
 
-  creadoEn   DateTime @default(now())
+  creadoEn DateTime @default(now())
+  puntos   Punto[]
 
   @@unique([perfilId, clave])
   @@index([perfilId, fecha])
@@ -54,14 +57,54 @@ model Viaje {
 
 /// Caché de geocodificación (dirección tal como la entrega Uber -> coordenadas).
 model Lugar {
-  direccion String  @id
+  direccion String @id
   lat       Float?
   lon       Float?
 }
 
 /// Intentos fallidos de PIN por IP, para frenar la fuerza bruta.
 model Intento {
-  ip     String   @id
-  n      Int
-  desde  DateTime @default(now())
+  ip    String   @id
+  n     Int
+  desde DateTime @default(now())
+}
+
+/// Un iPhone con Overland. El token identifica al teléfono y el teléfono al perfil.
+model Dispositivo {
+  /// "Device ID" que se escribe en Overland, p. ej. "iphone-joseph".
+  id        String   @id
+  perfilId  String
+  perfil    Perfil   @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  nombre    String
+  /// SHA-256 del token (el token nunca se guarda en claro).
+  tokenHash String   @unique
+  activo    Boolean  @default(true)
+  creadoEn  DateTime @default(now()) @db.Timestamptz(3)
+  puntos    Punto[]
+}
+
+/// Punto GPS recibido de Overland.
+model Punto {
+  id            BigInt      @id @default(autoincrement())
+  dispositivoId String
+  dispositivo   Dispositivo @relation(fields: [dispositivoId], references: [id], onDelete: Cascade)
+  perfilId      String
+  perfil        Perfil      @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  ts            DateTime    @db.Timestamptz(3)
+  lat           Float
+  lon           Float
+  /// m/s; null si es desconocida.
+  velocidad     Float?
+  /// metros (horizontal_accuracy)
+  precision     Float?
+  altitud       Float?
+  movimiento    String[]
+  bateria       Float?
+  viajeId       Int?
+  viaje         Viaje?      @relation(fields: [viajeId], references: [id], onDelete: SetNull)
+  recibidoEn    DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([dispositivoId, ts])
+  @@index([perfilId, ts])
+  @@index([viajeId])
 }

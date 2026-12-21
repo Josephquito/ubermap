@@ -2,6 +2,9 @@ import { DecimalPipe } from '@angular/common';
 import { AfterViewInit, Component, HostListener, computed, effect, signal } from '@angular/core';
 import * as L from 'leaflet';
 import { HeatLayer } from 'leaflet.heat';
+import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+import { GoogleMapsOverlay } from '@deck.gl/google-maps';
+import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 
 type Pt = [number, number];
 type Extremo = 'o' | 'd';
@@ -12,7 +15,7 @@ export interface Viaje {
   id: string;
   perfil?: string;
   servicio?: string | null;
-  fecha: string | null;
+  fecha: string;
   duracionMin: number;
   km: number;
   origen: string;
@@ -25,6 +28,8 @@ export interface Viaje {
   dLat: number | null; dLon: number | null;
   manualO?: boolean; manualD?: boolean;
 }
+
+interface PuntoGps { ts: string; lat: number; lon: number; v: number | null }
 
 /** Borrador de una ruta: se edita en memoria y solo se persiste con "Guardar ruta". */
 interface Borrador { o: Pt | null; d: Pt | null; oMan: boolean; dMan: boolean }
@@ -43,6 +48,7 @@ export class App implements AfterViewInit {
   readonly dias = DIAS;
 
   sesion = signal<'cargando' | 'login' | 'ok' | 'error'>('cargando');
+  ubicando = signal<number | null>(null); // direcciones que faltan por buscar (null = nada en curso)
   pinError = signal('');
   pinTxt = signal('');
   pinEnviando = signal(false);
@@ -77,9 +83,24 @@ export class App implements AfterViewInit {
   error = signal('');
   aviso = signal('');
 
+  // --- recorrido GPS (Overland) ---
+  gpsOn = signal(false);
+  gpsDias = signal<{ dia: string; n: number }[]>([]);
+  gpsDia = signal('');
+  gpsPuntos = signal<PuntoGps[]>([]);
+  gpsCargando = signal(false);
+
   private marcadores = L.layerGroup();
   private mapa!: L.Map;
   private capa?: L.Layer;
+  /** Google Maps si hay clave; si no, Leaflet. */
+  private g?: google.maps.Map;
+  private gOverlay?: GoogleMapsOverlay;
+  private gMarcas: google.maps.marker.AdvancedMarkerElement[] = [];
+  private gRuta?: google.maps.Polyline;
+  private lRuta?: L.Polyline;
+  private mapaListo = signal(false);
+  usaGoogle = signal(false);
   private avisoTimer?: ReturnType<typeof setTimeout>;
 
   editando = computed(() => this.viajes().find((v) => v.id === this.editId()) ?? null);
@@ -129,19 +150,57 @@ export class App implements AfterViewInit {
   });
 
   /** Estadísticas por día y por hora (todos los viajes con fecha, sin el filtro de día/hora). */
-  conFecha = computed(() => this.viajes().filter((v) => v.fecha));
   porDia = computed(() => this.agrupar(7, (f) => this.dow(f)));
   porHora = computed(() => this.agrupar(24, (f) => f.getHours()));
   maxDia = computed(() => Math.max(1, ...this.porDia().map((d) => d.n)));
   maxHora = computed(() => Math.max(1, ...this.porHora().map((d) => d.n)));
-  sinFecha = computed(() => this.viajes().length - this.conFecha().length);
 
   constructor() {
-    effect(() => this.dibujar(this.filtrados(), this.punto(), this.peso(), this.soloManual(), this.vista()));
-    effect(() => this.pintarMarcadores(this.vista() === 'marcar' ? this.borrador() : null, this.activo()));
+    effect(() => { this.mapaListo(); this.dibujar(this.filtrados(), this.punto(), this.peso(), this.soloManual(), this.vista()); });
+    effect(() => { this.mapaListo(); this.pintarMarcadores(this.vista() === 'marcar' ? this.borrador() : null, this.activo()); });
+    effect(() => { this.mapaListo(); this.pintarRuta(this.gpsOn() ? this.gpsPuntos() : []); });
   }
 
   async ngAfterViewInit() {
+    await this.cargar();
+    if (this.sesion() === 'ok' && (await this.iniciarGoogle())) return;
+    this.iniciarLeaflet();
+  }
+
+  /** Pide la clave a /api/config y arma Google Maps. Devuelve false si no hay clave o falla (se usa Leaflet). */
+  private async iniciarGoogle(): Promise<boolean> {
+    try {
+      const r = await fetch('/api/config', { cache: 'no-store' });
+      const { mapsKey } = (await r.json()) as { mapsKey: string | null };
+      if (!mapsKey) return false;
+      setOptions({ key: mapsKey, v: 'weekly' });
+      const { Map } = (await importLibrary('maps')) as google.maps.MapsLibrary;
+      await importLibrary('marker');
+      this.g = new Map(document.getElementById('mapa')!, {
+        center: { lat: CUENCA[0], lng: CUENCA[1] },
+        zoom: 13,
+        minZoom: 11,
+        mapId: 'DEMO_MAP_ID',
+        clickableIcons: false,
+        gestureHandling: 'greedy',
+        mapTypeControl: true,
+        streetViewControl: false,
+        fullscreenControl: false,
+        restriction: { latLngBounds: { south: -3.1, north: -2.7, west: -79.25, east: -78.8 }, strictBounds: false },
+      });
+      this.gOverlay = new GoogleMapsOverlay({ layers: [] });
+      this.gOverlay.setMap(this.g);
+      this.g.addListener('click', (e: google.maps.MapMouseEvent) => e.latLng && this.clicMapa(e.latLng.lat(), e.latLng.lng()));
+      this.usaGoogle.set(true);
+      this.mapaListo.set(true);
+      return true;
+    } catch (e) {
+      console.error('Google Maps no cargó; se usa Leaflet.', e);
+      return false;
+    }
+  }
+
+  private iniciarLeaflet() {
     this.mapa = L.map('mapa', {
       center: CUENCA,
       zoom: 13,
@@ -155,8 +214,57 @@ export class App implements AfterViewInit {
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(this.mapa);
     this.marcadores.addTo(this.mapa);
-    this.mapa.on('click', (e: L.LeafletMouseEvent) => this.clicMapa(e.latlng));
-    await this.cargar();
+    this.mapa.on('click', (e: L.LeafletMouseEvent) => this.clicMapa(e.latlng.lat, e.latlng.lng));
+    this.mapaListo.set(true);
+  }
+
+  // ---------- recorrido GPS ----------
+  async alternarGps() {
+    this.gpsOn.set(!this.gpsOn());
+    if (this.gpsOn() && !this.gpsDias().length) await this.cargarGps(this.gpsDia());
+  }
+
+  async cargarGps(dia: string): Promise<void> {
+    const perfil = this.perfilSel();
+    if (perfil === 'todos') { this.gpsPuntos.set([]); return; }
+    this.gpsCargando.set(true);
+    try {
+      const r = await fetch(`/api/puntos?perfil=${encodeURIComponent(perfil)}&dia=${encodeURIComponent(dia)}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      const j = (await r.json()) as { dias: { dia: string; n: number }[]; puntos: PuntoGps[] };
+      this.gpsDias.set(j.dias);
+      if (!dia && j.dias.length) { this.gpsDia.set(j.dias[0].dia); return this.cargarGps(j.dias[0].dia); }
+      this.gpsDia.set(dia);
+      this.gpsPuntos.set(j.puntos);
+    } catch {
+      this.mostrarAviso('No se pudo cargar el recorrido GPS.');
+    } finally {
+      this.gpsCargando.set(false);
+    }
+  }
+
+  elegirDiaGps(dia: string) { this.cargarGps(dia); }
+
+  gpsKm = computed(() => {
+    const p = this.gpsPuntos();
+    let km = 0;
+    for (let i = 1; i < p.length; i++) km += distKm(p[i - 1], p[i]);
+    return km;
+  });
+
+  private pintarRuta(pts: { lat: number; lon: number }[]) {
+    this.gRuta?.setMap(null); this.gRuta = undefined;
+    this.lRuta?.remove(); this.lRuta = undefined;
+    if (!pts.length || !this.mapaListo()) return;
+    if (this.g) {
+      this.gRuta = new google.maps.Polyline({ map: this.g, path: pts.map((p) => ({ lat: p.lat, lng: p.lon })), strokeColor: '#2563eb', strokeWeight: 4, strokeOpacity: 0.85 });
+      const b = new google.maps.LatLngBounds();
+      pts.forEach((p) => b.extend({ lat: p.lat, lng: p.lon }));
+      this.g.fitBounds(b, 60);
+    } else if (this.mapa) {
+      this.lRuta = L.polyline(pts.map((p) => [p.lat, p.lon] as Pt), { color: '#2563eb', weight: 4, opacity: 0.85 }).addTo(this.mapa);
+      this.mapa.fitBounds(this.lRuta.getBounds(), { padding: [60, 60] });
+    }
   }
 
   /** Carga perfiles y viajes desde la API. Si no hay sesión, muestra el PIN. */
@@ -165,11 +273,12 @@ export class App implements AfterViewInit {
       const r = await fetch('/api/viajes', { cache: 'no-store' });
       if (r.status === 401) { this.sesion.set('login'); return; }
       if (!r.ok) throw new Error();
-      const j: { perfiles: Perfil[]; viajes: Viaje[] } = await r.json();
+      const j: { perfiles: Perfil[]; viajes: Viaje[]; porUbicar: number } = await r.json();
       this.perfiles.set(j.perfiles);
       this.todos.set(j.viajes);
       if (this.perfilSel() === 'todos' && j.perfiles.length) this.perfilSel.set(j.perfiles[0].id);
       this.sesion.set('ok');
+      if (j.porUbicar > 0) this.ubicarPendientes(j.porUbicar);
     } catch {
       this.sesion.set('error');
     }
@@ -180,6 +289,28 @@ export class App implements AfterViewInit {
     this.pinTxt.set(el.value);
     this.pinError.set('');
     if (el.value.length === 6) this.entrar(el.value);
+  }
+
+  /** Busca en segundo plano las sugerencias de ubicación que falten, por tandas, y va refrescando el mapa. */
+  private async ubicarPendientes(inicial: number) {
+    if (this.ubicando() !== null) return;
+    this.ubicando.set(inicial);
+    try {
+      for (let ronda = 0; ronda < 60; ronda++) {
+        const r = await fetch('/api/ubicar', { method: 'POST' });
+        if (!r.ok) break;
+        const { ubicados, pendientes } = (await r.json()) as { ubicados: number; pendientes: number };
+        this.ubicando.set(pendientes);
+        const rv = await fetch('/api/viajes', { cache: 'no-store' });
+        if (rv.ok) {
+          const j: { perfiles: Perfil[]; viajes: Viaje[] } = await rv.json();
+          this.perfiles.set(j.perfiles);
+          this.todos.set(j.viajes);
+        }
+        if (pendientes === 0 || ubicados === 0) break;
+      }
+    } catch { /* sin red: se reintenta al abrir la app */ }
+    this.ubicando.set(null);
   }
 
   async entrar(pin: string) {
@@ -250,8 +381,17 @@ export class App implements AfterViewInit {
   }
 
   private encuadrar(b: Borrador | null) {
-    if (!b || !this.mapa) return;
+    if (!b) return;
     const pts = [b.o, b.d].filter(Boolean) as Pt[];
+    if (this.g) {
+      if (pts.length === 2) {
+        const bb = new google.maps.LatLngBounds();
+        pts.forEach((p) => bb.extend({ lat: p[0], lng: p[1] }));
+        this.g.fitBounds(bb, 140);
+      } else if (pts.length === 1) { this.g.panTo({ lat: pts[0][0], lng: pts[0][1] }); this.g.setZoom(Math.max(this.g.getZoom() ?? 13, 15)); }
+      return;
+    }
+    if (!this.mapa) return;
     if (pts.length === 2) this.mapa.fitBounds(L.latLngBounds(pts), { padding: [140, 140], maxZoom: 16 });
     else if (pts.length === 1) this.mapa.setView(pts[0], Math.max(this.mapa.getZoom(), 15));
   }
@@ -263,10 +403,10 @@ export class App implements AfterViewInit {
     this.sucio.set(true);
   }
 
-  private clicMapa(ll: L.LatLng) {
+  private clicMapa(lat: number, lng: number) {
     if (this.vista() !== 'marcar' || !this.borrador()) return;
     const k = this.activo();
-    this.poner(k, [+ll.lat.toFixed(6), +ll.lng.toFixed(6)]);
+    this.poner(k, [+lat.toFixed(6), +lng.toFixed(6)]);
     if (k === 'o') this.activo.set('d');
   }
 
@@ -343,9 +483,10 @@ export class App implements AfterViewInit {
 
   // ---------- pintado del mapa ----------
   private dibujar(viajes: Viaje[], punto: 'origen' | 'destino', peso: 'viajes' | 'ganancia', soloManual: boolean, vista: string) {
-    if (!this.mapa) return;
+    if (!this.mapa && !this.g) return;
     this.capa?.remove();
     this.capa = undefined;
+    this.gOverlay?.setProps({ layers: [] });
     if (vista !== 'calor') return;
     const pts = viajes
       .filter((v) => !soloManual || (punto === 'origen' ? v.manualO : v.manualD))
@@ -353,6 +494,22 @@ export class App implements AfterViewInit {
       .filter((p) => p[0] !== null && p[1] !== null) as [number, number, number][];
     if (!pts.length) return;
     const max = Math.max(...pts.map((p) => p[2]));
+    if (this.g) {
+      this.gOverlay?.setProps({
+        layers: [new HeatmapLayer<[number, number, number]>({
+          id: 'calor',
+          data: pts,
+          getPosition: (p) => [p[1], p[0]], // deck.gl usa [lon, lat]
+          getWeight: (p) => p[2] / max,
+          radiusPixels: 40,
+          intensity: 1.5,
+          threshold: 0.05,
+          colorRange: [[253, 230, 138], [251, 191, 36], [245, 158, 11], [234, 88, 12], [185, 28, 28], [127, 29, 29]],
+          aggregation: 'SUM',
+        })],
+      });
+      return;
+    }
     this.capa = new (HeatLayer as any)(
       pts.map((p) => [p[0], p[1], p[2] / max] as [number, number, number]),
       { radius: 30, blur: 22, minOpacity: 0.45, maxZoom: 16, gradient: GRADIENTE },
@@ -360,10 +517,29 @@ export class App implements AfterViewInit {
   }
 
   private pintarMarcadores(b: Borrador | null, activo: Extremo) {
-    if (!this.mapa) return;
+    if (!this.mapa && !this.g) return;
     this.marcadores.clearLayers();
-    this.mapa.getContainer().classList.toggle('marcando', !!b);
+    this.gMarcas.forEach((m) => (m.map = null));
+    this.gMarcas = [];
+    if (this.g) this.g.setOptions({ draggableCursor: b ? 'crosshair' : undefined });
+    else this.mapa.getContainer().classList.toggle('marcando', !!b);
     if (!b) return;
+    const pinG = (k: Extremo, p: Pt | null, man: boolean) => {
+      if (!p) return;
+      const el = document.createElement('div');
+      el.className = `pin ${k === 'o' ? 'redondo' : 'cuadrado'} ${man ? 'fijo' : 'sugerido'} ${activo === k ? 'activo' : ''}`;
+      el.textContent = k === 'o' ? 'A' : 'B';
+      const m = new google.maps.marker.AdvancedMarkerElement({ map: this.g!, position: { lat: p[0], lng: p[1] }, content: el, gmpDraggable: true });
+      m.addListener('dragend', () => {
+        const q = m.position as google.maps.LatLng | google.maps.LatLngLiteral | null;
+        if (!q) return;
+        const lat = typeof q.lat === 'function' ? q.lat() : q.lat, lng = typeof q.lng === 'function' ? q.lng() : q.lng;
+        this.poner(k, [+lat.toFixed(6), +lng.toFixed(6)]);
+      });
+      m.addListener('click', () => this.activo.set(k));
+      this.gMarcas.push(m);
+    };
+    if (this.g) { pinG('o', b.o, b.oMan); pinG('d', b.d, b.dMan); return; }
     const pin = (k: Extremo, p: Pt | null, man: boolean) => {
       if (!p) return;
       const forma = k === 'o' ? 'redondo' : 'cuadrado';
@@ -385,7 +561,7 @@ export class App implements AfterViewInit {
 
   private agrupar(size: number, clave: (f: Date) => number) {
     const g = Array.from({ length: size }, () => ({ n: 0, gan: 0, km: 0, h: 0 }));
-    for (const v of this.conFecha()) {
+    for (const v of this.viajes()) {
       const a = g[clave(this.fecha(v)!)];
       a.n++; a.gan += v.ganancia; a.km += v.km; a.h += v.duracionMin / 60;
     }
@@ -405,3 +581,9 @@ export class App implements AfterViewInit {
 }
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+
+const distKm = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};

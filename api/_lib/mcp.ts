@@ -9,7 +9,7 @@ const HERRAMIENTAS = [
     description:
       'Guarda en la base de datos los viajes de Uber de un perfil (por ejemplo "Joseph" o "Eri"). ' +
       'Pasa en `texto` el contenido EXACTO que el usuario copió desde la app de Uber (o el de su archivo .txt), sin resumirlo ni reformatearlo: ' +
-      'el servidor lo interpreta. Cada viaje debe traer su línea de fecha, como "UberGo • 10 dic 2026 • 13:30", antes de "Duración". ' +
+      'el servidor lo interpreta. Cada viaje DEBE traer su línea de fecha y hora, como "UberGo • 10 dic 2026 • 13:30", antes de "Duración": los viajes sin fecha no se registran. ' +
       'Es seguro repetir viajes ya cargados: se detectan y no se duplican. Si el perfil no existe, se crea.',
     inputSchema: {
       type: 'object',
@@ -41,9 +41,8 @@ async function llamar(nombre: string, args: any) {
     case 'cargar_viajes': {
       if (typeof args?.perfil !== 'string' || typeof args?.texto !== 'string') throw new Error('Faltan `perfil` y `texto`.');
       const r = await importarTexto(args.perfil, args.texto, 40000);
-      const aviso = r.omitidos.length ? ` Se omitieron ${r.omitidos.length} viaje(s) incompletos.` : '';
-      const sinF = r.sinFecha ? ` ${r.sinFecha} viaje(s) vinieron sin fecha y no contarán en día/hora.` : '';
-      return `Perfil ${r.perfil}${r.perfilCreado ? ' (creado)' : ''}: ${r.nuevos} viajes nuevos guardados, ${r.duplicados} ya existían.${aviso}${sinF}\n\n${JSON.stringify(r, null, 2)}`;
+      const aviso = r.omitidos.length ? ` Se omitieron ${r.omitidos.length} viaje(s) sin fecha u otros datos (ver omitidos); avisa al usuario.` : '';
+      return `Perfil ${r.perfil}${r.perfilCreado ? ' (creado)' : ''}: ${r.nuevos} viajes nuevos guardados, ${r.duplicados} ya existían.${aviso}\n\n${JSON.stringify(r, null, 2)}`;
     }
     case 'completar_ubicaciones': {
       const perfil = typeof args?.perfil === 'string' && args.perfil ? slug(args.perfil) : undefined;

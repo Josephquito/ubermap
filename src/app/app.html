@@ -29,6 +29,7 @@
       <div class="titulo">
         <h1>Viajes en Cuenca</h1>
         <span class="prog">{{ viajes().length }} viajes · {{ confirmadas() }} rutas confirmadas</span>
+        @if (ubicando() !== null) { <span class="prog buscando">Buscando sugerencias en el mapa… faltan {{ ubicando() }} direcciones</span> }
       </div>
       <div class="perfiles" role="group" aria-label="Perfil">
         @for (p of perfiles(); track p.id) {
@@ -55,6 +56,22 @@
             <button [class.on]="peso() === 'ganancia'" (click)="peso.set('ganancia')">Ganancia</button>
           </div>
         </div>
+        @if (!esTodos()) {
+          <label class="switch">
+            <input type="checkbox" [checked]="gpsOn()" (change)="alternarGps()" />
+            <span class="track"></span>
+            <span>Ver recorrido GPS (Overland)</span>
+          </label>
+          @if (gpsOn()) {
+            <div class="controles">
+              <select aria-label="Día del recorrido" (change)="elegirDiaGps($any($event.target).value)">
+                @for (d of gpsDias(); track d.dia) { <option [value]="d.dia" [selected]="d.dia === gpsDia()">{{ d.dia }} · {{ d.n }} puntos</option> }
+                @if (!gpsDias().length) { <option>Sin puntos todavía</option> }
+              </select>
+              <span class="prog">{{ gpsCargando() ? 'Cargando…' : (gpsKm() | number: '1.1-1') + ' km por GPS' }}</span>
+            </div>
+          }
+        }
         <label class="switch">
           <input type="checkbox" [checked]="soloManual()" (change)="soloManual.set(!soloManual())" />
           <span class="track"></span>
@@ -118,10 +135,6 @@
             </button>
           }
         </div>
-        @if (sinFecha() > 0) {
-          <p class="nota aviso-txt">{{ sinFecha() }} viaje(s) sin fecha: cuentan en zonas y totales, no en día ni hora.</p>
-        }
-
         <h2>Zonas de {{ punto() === 'origen' ? 'recogida' : 'destino' }}</h2>
         <table>
           <thead><tr><th>Zona</th><th>Viajes</th><th>$</th><th>$/km</th><th>$/h</th></tr></thead>

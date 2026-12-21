@@ -25,7 +25,8 @@ async function main() {
     if (existsSync(aj)) {
       const marcas = JSON.parse(readFileSync(aj, 'utf8')) as Record<string, { o?: [number, number]; d?: [number, number] }>;
       let n = 0;
-      for (const [clave, m] of Object.entries(marcas)) {
+      for (const [claveVieja, m] of Object.entries(marcas)) {
+        const clave = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(claveVieja) ? claveVieja.split('|')[0] : claveVieja; // las marcas viejas llevaban fecha|duración|km|ganancia
         if (await guardarUbicacion({ perfil: id, id: clave, o: m.o, d: m.d })) n++;
         else console.warn(`  marca sin viaje: ${clave}`);
       }

@@ -1,6 +1,6 @@
 import { db } from './db';
 import { Presupuesto, geocodificar, sinDato, zonaDe, type Coord } from './geo';
-import { claveBase, parsear } from './parser';
+import { parsear } from './parser';
 import type { Viaje as FilaViaje } from './generated/client';
 
 export const slug = (s: string) =>
@@ -32,7 +32,7 @@ export async function listarTodo() {
     db.perfil.findMany({ orderBy: { nombre: 'asc' } }),
     db.viaje.findMany({ orderBy: [{ fecha: 'desc' }, { id: 'asc' }] }),
   ]);
-  return { perfiles, viajes: viajes.map(aApi) };
+  return { perfiles, viajes: viajes.map(aApi), porUbicar: await contarPendientesDeUbicar() };
 }
 
 export interface ResumenCarga {
@@ -42,7 +42,6 @@ export interface ResumenCarga {
   nuevos: number;
   duplicados: number;
   omitidos: string[];
-  sinFecha: number;
   ubicadosAuto: number;
   pendientesDeUbicar: number;
 }
@@ -55,20 +54,18 @@ export async function importarTexto(nombrePerfil: string, texto: string, ms = 40
   const perfil = previo ?? (await db.perfil.create({ data: { id, nombre: nombrePerfil.trim() } }));
 
   const { viajes, omitidos } = parsear(texto);
-  const conteo: Record<string, number> = {};
-  const candidatos = viajes.map((v) => {
-    const base = claveBase(v);
-    const n = (conteo[base] = (conteo[base] ?? 0) + 1);
-    return { v, clave: n === 1 ? base : `${base}#${n}` };
-  });
+  // La fecha y hora identifica el viaje: no puede haber dos a la misma hora en un perfil.
+  const candidatos = viajes.map((v) => ({ v, clave: v.fecha }));
   const existentes = new Set(
     (await db.viaje.findMany({ where: { perfilId: id, clave: { in: candidatos.map((c) => c.clave) } }, select: { clave: true } })).map((x) => x.clave),
   );
 
   const presupuesto = new Presupuesto(ms);
+  const vistas = new Set<string>();
   let nuevos = 0, ubicadosAuto = 0;
   for (const { v, clave } of candidatos) {
-    if (existentes.has(clave)) continue;
+    if (existentes.has(clave) || vistas.has(clave)) continue;
+    vistas.add(clave);
     const o = await geocodificar(v.origen, presupuesto);
     const d = await geocodificar(v.destino, presupuesto);
     await db.viaje.create({
@@ -91,7 +88,6 @@ export async function importarTexto(nombrePerfil: string, texto: string, ms = 40
     nuevos,
     duplicados: viajes.length - nuevos,
     omitidos,
-    sinFecha: viajes.filter((v) => !v.fecha).length,
     ubicadosAuto,
     pendientesDeUbicar: await contarPendientesDeUbicar(id),
   };
@@ -103,7 +99,7 @@ const filtroPendientes = (perfilId?: string) => ({
 });
 
 /** Viajes que aún podrían ubicarse sin marcar a mano (no cuenta direcciones recortadas ni ya buscadas sin éxito). */
-async function contarPendientesDeUbicar(perfilId?: string) {
+export async function contarPendientesDeUbicar(perfilId?: string) {
   const filas = await db.viaje.findMany({ where: filtroPendientes(perfilId), select: { origen: true, destino: true, oAutoLat: true, dAutoLat: true } });
   const dirs = new Set<string>();
   for (const f of filas) {
@@ -112,8 +108,9 @@ async function contarPendientesDeUbicar(perfilId?: string) {
   }
   const candidatas = [...dirs].filter((d) => !sinDato(d));
   if (!candidatas.length) return 0;
-  const buscadas = await db.lugar.findMany({ where: { direccion: { in: candidatas } }, select: { direccion: true } });
-  return candidatas.length - buscadas.length;
+  // Pendiente = nunca buscada, o buscada con éxito pero aún sin aplicar a este viaje. No cuenta las que ya se buscaron sin resultado.
+  const sinResultado = await db.lugar.findMany({ where: { direccion: { in: candidatas }, lat: null }, select: { direccion: true } });
+  return candidatas.length - sinResultado.length;
 }
 
 /** Intenta ubicar automáticamente los viajes que quedaron sin sugerencia (dentro de un presupuesto de tiempo). */
@@ -163,13 +160,13 @@ export async function resumenPerfiles() {
       db.viaje.count({ where: { perfilId: p.id } }),
       db.viaje.count({ where: { perfilId: p.id, manualO: true, manualD: true } }),
       db.viaje.aggregate({ where: { perfilId: p.id }, _sum: { ganancia: true, km: true, duracionMin: true } }),
-      db.viaje.aggregate({ where: { perfilId: p.id, fecha: { not: null } }, _min: { fecha: true }, _max: { fecha: true } }),
+      db.viaje.aggregate({ where: { perfilId: p.id }, _min: { fecha: true }, _max: { fecha: true } }),
     ]);
     const gan = agg._sum.ganancia ?? 0, km = agg._sum.km ?? 0, h = (agg._sum.duracionMin ?? 0) / 60;
     out.push({
       perfil: p.nombre, id: p.id, viajes: n, rutasConfirmadas: confirmadas, rutasPendientes: n - confirmadas,
       gananciaTotal: +gan.toFixed(2), porKm: km ? +(gan / km).toFixed(2) : 0, porHora: h ? +(gan / h).toFixed(2) : 0,
-      desde: rango._min.fecha, hasta: rango._max.fecha,
+      desde: rango._min?.fecha, hasta: rango._max?.fecha,
     });
   }
   return out;

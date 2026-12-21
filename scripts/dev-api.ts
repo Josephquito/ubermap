@@ -5,10 +5,15 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import login from '../api/login';
 import viajes from '../api/viajes';
 import ubicacion from '../api/ubicacion';
+import ubicar from '../api/ubicar';
+import overland from '../api/overland';
+import puntos from '../api/puntos';
+import config from '../api/config';
 import mcp from '../api/mcp/[token]';
 
 const rutas: Record<string, (q: VercelRequest, r: VercelResponse) => unknown> = {
-  '/api/login': login, '/api/viajes': viajes, '/api/ubicacion': ubicacion,
+  '/api/login': login, '/api/viajes': viajes, '/api/ubicacion': ubicacion, '/api/ubicar': ubicar,
+  '/api/overland': overland, '/api/puntos': puntos, '/api/config': config,
 };
 
 createServer(async (req, res) => {

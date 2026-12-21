@@ -20,7 +20,7 @@ En claude.ai: *Settings → Connectors → Add custom connector* y pega
 `https://TU-DOMINIO.vercel.app/api/mcp/<MCP_TOKEN>`.
 Luego, en un chat, pega el texto de los viajes (o adjunta el `.txt`) y di de qué perfil son.
 Herramientas: `cargar_viajes`, `completar_ubicaciones`, `resumen`.
-Repetir viajes ya cargados no los duplica. Cada viaje debe traer su línea de fecha (`UberGo • 10 dic 2026 • 13:30`).
+Repetir viajes ya cargados no los duplica. Cada viaje debe traer su línea de fecha y hora (`UberGo • 10 dic 2026 • 13:30`): sin ella no se registra.
 
 ## Seguridad
 - El PIN se valida en el servidor; la sesión es una cookie firmada y `HttpOnly`. Tras 8 PIN fallidos desde una IP se bloquea 15 minutos.

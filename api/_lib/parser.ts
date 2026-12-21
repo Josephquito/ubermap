@@ -1,7 +1,7 @@
 // Interpreta el texto que Uber entrega al copiar el detalle de cada viaje.
 
 export interface ViajeLeido {
-  fecha: string | null;
+  fecha: string;
   servicio: string | null;
   duracionMin: number;
   km: number;
@@ -117,6 +117,10 @@ export function parsear(texto: string): ResultadoParseo {
 
     const kmLimpio = kmTxt ? kmTxt.replace(/[^\d.,]/g, '') : '';
     const km = kmLimpio ? (kmLimpio.includes(',') ? num(kmLimpio) : parseFloat(kmLimpio)) : null;
+    if (!fecha) {
+      omitidos.push(`Viaje #${k + 1} sin fecha y hora: no se registra (agrega la línea "UberGo • 10 dic 2026 • 13:30" antes de "Duración").`);
+      return;
+    }
     if (!durTxt || km === null || dirs.length < 2 || ganancia === null) {
       omitidos.push(`Viaje #${k + 1} incompleto (${fecha ?? 'sin fecha'})`);
       return;
@@ -124,9 +128,4 @@ export function parsear(texto: string): ResultadoParseo {
     viajes.push({ fecha, servicio, duracionMin: duracionMin(durTxt), km, origen: dirs[0], destino: dirs[1], ganancia, bruto });
   });
   return { viajes, omitidos };
-}
-
-/** Clave estable del viaje, para no duplicar al volver a cargar el mismo texto. */
-export function claveBase(v: ViajeLeido): string {
-  return [v.fecha, v.duracionMin, v.km, v.ganancia].join('|');
 }
