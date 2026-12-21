@@ -82,6 +82,38 @@ export class App implements AfterViewInit {
   error = signal('');
   aviso = signal('');
 
+  // --- mi ubicación ---
+  yo = signal<{ lat: number; lon: number; prec: number } | null>(null);
+  yoBuscando = signal(false);
+  yoError = signal('');
+  private yoWatch: number | null = null;
+  private yoCentrado = false;
+  private gYo?: google.maps.marker.AdvancedMarkerElement;
+  private gYoCirculo?: google.maps.Circle;
+  private lYo?: L.LayerGroup;
+
+  /** Zonas calientes (según Recogidas/Destinos y los filtros activos) ordenadas por cercanía a mi ubicación. */
+  zonasCerca = computed(() => {
+    const me = this.yo();
+    if (!me) return [];
+    const m = new Map<string, { n: number; gan: number; la: number; lo: number }>();
+    for (const v of this.filtrados()) {
+      const org = this.punto() === 'origen';
+      const lat = org ? v.oLat : v.dLat, lon = org ? v.oLon : v.dLon, z = org ? v.zona : v.zonaDestino;
+      if (lat === null || lon === null || z === '(sin dirección)') continue;
+      const a = m.get(z) ?? { n: 0, gan: 0, la: 0, lo: 0 };
+      a.n++; a.gan += v.ganancia; a.la += lat; a.lo += lon;
+      m.set(z, a);
+    }
+    const zonas = [...m.entries()].map(([zona, a]) => {
+      const lat = a.la / a.n, lon = a.lo / a.n;
+      return { zona, n: a.n, porViaje: a.gan / a.n, lat, lon, km: distKm(me, { lat, lon }) };
+    });
+    const max = Math.max(1, ...zonas.map((z) => z.n));
+    const calientes = zonas.filter((z) => z.n >= Math.max(2, Math.ceil(max * 0.3)));
+    return (calientes.length >= 3 ? calientes : zonas).sort((a, b) => a.km - b.km).slice(0, 4);
+  });
+
   // --- recorrido GPS (Overland) ---
   gpsOn = signal(false);
   gpsDias = signal<{ dia: string; n: number }[]>([]);
@@ -157,6 +189,7 @@ export class App implements AfterViewInit {
   constructor() {
     effect(() => { this.mapaListo(); this.dibujar(this.filtrados(), this.punto(), this.peso(), this.vista()); });
     effect(() => { this.mapaListo(); this.pintarMarcadores(this.vista() === 'marcar' ? this.borrador() : null, this.activo()); });
+    effect(() => { this.mapaListo(); this.pintarYo(this.yo()); });
     effect(() => { this.mapaListo(); this.pintarRuta(this.gpsOn() ? this.gpsPuntos() : []); });
   }
 
@@ -219,6 +252,58 @@ export class App implements AfterViewInit {
     this.marcadores.addTo(this.mapa);
     this.mapa.on('click', (e: L.LeafletMouseEvent) => this.clicMapa(e.latlng.lat, e.latlng.lng));
     this.mapaListo.set(true);
+  }
+
+  // ---------- mi ubicación ----------
+  alternarYo() {
+    if (this.yoWatch !== null) {
+      navigator.geolocation.clearWatch(this.yoWatch);
+      this.yoWatch = null; this.yo.set(null); this.yoBuscando.set(false); this.yoError.set(''); this.yoCentrado = false;
+      return;
+    }
+    if (!navigator.geolocation) { this.yoError.set('Este navegador no tiene ubicación.'); return; }
+    this.yoBuscando.set(true); this.yoError.set('');
+    this.yoWatch = navigator.geolocation.watchPosition(
+      (p) => {
+        this.yoBuscando.set(false);
+        this.yo.set({ lat: p.coords.latitude, lon: p.coords.longitude, prec: p.coords.accuracy });
+        if (!this.yoCentrado) { this.yoCentrado = true; this.irAPunto(p.coords.latitude, p.coords.longitude, 14); }
+      },
+      (e) => {
+        this.yoBuscando.set(false);
+        this.yoError.set(e.code === 1 ? 'Permiso de ubicación denegado. Actívalo en el navegador.' : 'No se pudo obtener tu ubicación.');
+        if (this.yoWatch !== null) navigator.geolocation.clearWatch(this.yoWatch);
+        this.yoWatch = null;
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
+    );
+  }
+
+  centrarYo() { const y = this.yo(); if (y) this.irAPunto(y.lat, y.lon, 15); }
+
+  irAPunto(lat: number, lon: number, zoom = 15) {
+    if (this.g) { this.g.panTo({ lat, lng: lon }); this.g.setZoom(zoom); }
+    else this.mapa?.setView([lat, lon], zoom);
+  }
+
+  private pintarYo(y: { lat: number; lon: number; prec: number } | null) {
+    if (!this.mapaListo()) return;
+    if (this.g) {
+      if (!y) { if (this.gYo) this.gYo.map = null; this.gYo = undefined; this.gYoCirculo?.setMap(null); this.gYoCirculo = undefined; return; }
+      const pos = { lat: y.lat, lng: y.lon };
+      if (!this.gYo) {
+        const el = document.createElement('div'); el.className = 'yo-punto';
+        this.gYo = new google.maps.marker.AdvancedMarkerElement({ map: this.g, position: pos, content: el, zIndex: 999 });
+        this.gYoCirculo = new google.maps.Circle({ map: this.g, center: pos, radius: y.prec, strokeColor: '#2563eb', strokeOpacity: 0.3, strokeWeight: 1, fillColor: '#2563eb', fillOpacity: 0.1, clickable: false });
+      } else { this.gYo.position = pos; this.gYoCirculo!.setCenter(pos); this.gYoCirculo!.setRadius(y.prec); }
+    } else if (this.mapa) {
+      this.lYo?.remove(); this.lYo = undefined;
+      if (!y) return;
+      this.lYo = L.layerGroup([
+        L.circle([y.lat, y.lon], { radius: y.prec, color: '#2563eb', weight: 1, fillOpacity: 0.1 }),
+        L.circleMarker([y.lat, y.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }),
+      ]).addTo(this.mapa);
+    }
   }
 
   // ---------- recorrido GPS ----------
@@ -503,10 +588,10 @@ export class App implements AfterViewInit {
           data: pts,
           getPosition: (p) => [p[1], p[0]], // deck.gl usa [lon, lat]
           getWeight: (p) => p[2] / max,
-          radiusPixels: 30,
+          radiusPixels: 90,
           debounceTimeout: 300,
-          intensity: 1.5,
-          threshold: 0.05,
+          intensity: 1,
+          threshold: 0.03,
           colorRange: [[253, 230, 138], [251, 191, 36], [245, 158, 11], [234, 88, 12], [185, 28, 28], [127, 29, 29]],
           aggregation: 'SUM',
         })],

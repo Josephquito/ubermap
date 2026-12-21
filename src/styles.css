@@ -39,3 +39,6 @@ html, body { margin: 0; height: 100%; font-family: var(--fuente); color: var(--i
 .pin.sugerido { background: var(--paper); color: var(--ink); border-color: var(--ink); border-style: dashed; }
 .pin.activo { transform: scale(1.15); box-shadow: 0 0 0 4px rgba(234, 88, 12, .55), 0 3px 8px rgba(0, 0, 0, .35); }
 .leaflet-dragging .pin { cursor: grabbing; }
+
+/* Mi ubicación */
+.yo-punto { width: 18px; height: 18px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(37, 99, 235, .35), 0 2px 6px rgba(0, 0, 0, .4); }

@@ -143,3 +143,11 @@ td:first-child { font-weight: 500; }
 .pin-campo:focus { outline: none; border-color: var(--ink); background: var(--paper); }
 
 .buscando { color: var(--ink); font-weight: 600; }
+
+.yo-caja { display: flex; gap: 8px; margin: 10px 0 4px; }
+.yo-caja button { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); font: inherit; font-weight: 600; cursor: pointer; }
+.yo-caja .primario { background: var(--ink); color: #fff; border-color: var(--ink); flex: 1; }
+.cerca { margin: 8px 0; }
+.cerca h2 { margin-bottom: 6px; }
+.zona-cerca { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); font: inherit; cursor: pointer; }
+.zona-cerca span { font-size: .85em; opacity: .75; }

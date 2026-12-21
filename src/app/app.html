@@ -56,6 +56,22 @@
             <button [class.on]="peso() === 'ganancia'" (click)="peso.set('ganancia')">Ganancia</button>
           </div>
         </div>
+        <div class="yo-caja">
+          <button class="primario" type="button" (click)="alternarYo()">{{ yo() ? 'Dejar de seguir mi ubicación' : yoBuscando() ? 'Buscando…' : 'Dónde estoy' }}</button>
+          @if (yo()) { <button type="button" (click)="centrarYo()">Centrar</button> }
+        </div>
+        @if (yoError()) { <p class="ayuda error">{{ yoError() }}</p> }
+        @if (yo() && zonasCerca().length) {
+          <div class="cerca">
+            <h2>Zonas calientes más cerca <small>({{ punto() === 'origen' ? 'recogidas' : 'destinos' }})</small></h2>
+            @for (z of zonasCerca(); track z.zona) {
+              <button type="button" class="zona-cerca" (click)="irAPunto(z.lat, z.lon, 15)">
+                <b>{{ z.zona }}</b>
+                <span>{{ z.km < 1 ? ((z.km * 1000) | number: '1.0-0') + ' m' : (z.km | number: '1.1-1') + ' km' }} · {{ z.n }} viajes · $ {{ z.porViaje | number: '1.2-2' }}/viaje</span>
+              </button>
+            }
+          </div>
+        }
         @if (!esTodos()) {
           <label class="switch">
             <input type="checkbox" [checked]="gpsOn()" (change)="alternarGps()" />
