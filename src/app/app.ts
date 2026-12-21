@@ -35,6 +35,7 @@ interface PuntoGps { ts: string; lat: number; lon: number; v: number | null }
 interface Borrador { o: Pt | null; d: Pt | null; oMan: boolean; dMan: boolean }
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const DIAS_LARGO = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const CUENCA: L.LatLngTuple = [-2.9001, -79.0059];
 const GRADIENTE = { 0.25: '#fde68a', 0.5: '#f59e0b', 0.75: '#ea580c', 1: '#b91c1c' };
 
@@ -46,6 +47,7 @@ const GRADIENTE = { 0.25: '#fde68a', 0.5: '#f59e0b', 0.75: '#ea580c', 1: '#b91c1
 })
 export class App implements AfterViewInit {
   readonly dias = DIAS;
+  readonly diasLargo = DIAS_LARGO;
 
   sesion = signal<'cargando' | 'login' | 'ok' | 'error'>('cargando');
   ubicando = signal<number | null>(null); // direcciones que faltan por buscar (null = nada en curso)

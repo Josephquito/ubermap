@@ -109,21 +109,21 @@
           @for (d of porDia(); track $index) {
             <button class="barra" [class.sel]="diaSel() === $index" (click)="toggleDia($index)"
               [attr.aria-pressed]="diaSel() === $index"
-              [title]="d.n + ' viajes · ' + (d.porHora | number: '1.2-2') + ' $/h · ' + (d.porKm | number: '1.2-2') + ' $/km'">
+              [attr.data-tip]="d.n + (d.n === 1 ? ' viaje' : ' viajes') + ' · ' + diasLargo[$index]">
               <i [style.height.%]="(d.n / maxDia()) * 100"></i>
               <span>{{ dias[$index] }}</span>
-              <em>{{ d.n ? (d.porHora | number: '1.0-0') : '–' }}</em>
+              <em>{{ d.n }}</em>
             </button>
           }
         </div>
-        <p class="nota">El número bajo cada día son los $ por hora.</p>
+        <p class="nota">Viajes de todo tu historial en cada día de la semana.</p>
 
-        <h2>Por hora</h2>
+        <h2>Por hora <small>viajes de todo el historial a cada hora</small></h2>
         <div class="barras horas">
           @for (d of porHora(); track $index) {
             <button class="barra" [class.sel]="horaSel() === $index" (click)="toggleHora($index)"
               [attr.aria-pressed]="horaSel() === $index"
-              [title]="$index + ':00 · ' + d.n + ' viajes · ' + (d.porHora | number: '1.2-2') + ' $/h'">
+              [attr.data-tip]="d.n + (d.n === 1 ? ' viaje' : ' viajes') + ' · ' + $index + ':00 h'">
               <i [style.height.%]="(d.n / maxHora()) * 100"></i>
               <span>{{ $index }}</span>
             </button>
