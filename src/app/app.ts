@@ -147,8 +147,9 @@ export class App implements AfterViewInit {
   });
 
   /** Estadísticas por día y por hora (todos los viajes con fecha, sin el filtro de día/hora). */
-  porDia = computed(() => this.agrupar(7, (f) => this.dow(f)));
-  porHora = computed(() => this.agrupar(24, (f) => f.getHours()));
+  /** Cada gráfico respeta el filtro del otro: elige un día y las horas muestran solo ese día (y al revés). */
+  porDia = computed(() => this.agrupar(7, (f) => this.dow(f), (f) => this.horaSel() === null || f.getHours() === this.horaSel()));
+  porHora = computed(() => this.agrupar(24, (f) => f.getHours(), (f) => this.diaSel() === null || this.dow(f) === this.diaSel()));
   maxDia = computed(() => Math.max(1, ...this.porDia().map((d) => d.n)));
   maxHora = computed(() => Math.max(1, ...this.porHora().map((d) => d.n)));
 
@@ -647,10 +648,12 @@ export class App implements AfterViewInit {
     pin('d', b.d, b.dMan);
   }
 
-  private agrupar(size: number, clave: (f: Date) => number) {
+  private agrupar(size: number, clave: (f: Date) => number, incluir: (f: Date) => boolean) {
     const g = Array.from({ length: size }, () => ({ n: 0, gan: 0, km: 0, h: 0 }));
     for (const v of this.viajes()) {
-      const a = g[clave(this.fecha(v)!)];
+      const f = this.fecha(v);
+      if (!f || !incluir(f)) continue;
+      const a = g[clave(f)];
       a.n++; a.gan += v.ganancia; a.km += v.km; a.h += v.duracionMin / 60;
     }
     return g.map((a) => ({ ...a, porKm: a.km ? a.gan / a.km : 0, porHora: a.h ? a.gan / a.h : 0 }));
