@@ -1,0 +1,67 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../api/_lib/generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Un usuario de Uber (Joseph, Eri...). `id` es un slug estable: "joseph", "eri".
+model Perfil {
+  id     String  @id
+  nombre String
+  viajes Viaje[]
+}
+
+model Viaje {
+  id         Int      @id @default(autoincrement())
+  perfilId   String
+  perfil     Perfil   @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  /// fecha|duración|km|ganancia (con #n si se repite). Identifica el viaje al reimportar.
+  clave      String
+  /// Hora local de Cuenca, sin zona horaria: "2026-12-10T13:30".
+  fecha      String?
+  servicio   String?
+  duracionMin Float
+  km         Float
+  origen     String
+  destino    String
+  zona       String
+  zonaDestino String
+  ganancia   Float
+  bruto      Float?
+
+  /// Ubicación sugerida por el geocodificador.
+  oAutoLat   Float?
+  oAutoLon   Float?
+  dAutoLat   Float?
+  dAutoLon   Float?
+  /// Ubicación vigente: la marcada a mano, o la sugerida si no hay marca.
+  oLat       Float?
+  oLon       Float?
+  dLat       Float?
+  dLon       Float?
+  manualO    Boolean  @default(false)
+  manualD    Boolean  @default(false)
+
+  creadoEn   DateTime @default(now())
+
+  @@unique([perfilId, clave])
+  @@index([perfilId, fecha])
+}
+
+/// Caché de geocodificación (dirección tal como la entrega Uber -> coordenadas).
+model Lugar {
+  direccion String  @id
+  lat       Float?
+  lon       Float?
+}
+
+/// Intentos fallidos de PIN por IP, para frenar la fuerza bruta.
+model Intento {
+  ip     String   @id
+  n      Int
+  desde  DateTime @default(now())
+}

@@ -1,0 +1,41 @@
+@import 'leaflet/dist/leaflet.css';
+
+:root {
+  --ink: #000;
+  --paper: #fff;
+  --soft: #f3f3f3;
+  --soft-2: #eaeaea;
+  --line: #dedede;
+  --muted: #5e5e5e;
+  --calor: #ea580c;
+  --ok: #05944f;
+  --err: #b42318;
+  --radio: 12px;
+  --sombra: 0 4px 16px rgba(0, 0, 0, .16), 0 1px 3px rgba(0, 0, 0, .1);
+  --fuente: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+
+html, body { margin: 0; height: 100%; font-family: var(--fuente); color: var(--ink); background: var(--soft); -webkit-font-smoothing: antialiased; }
+::selection { background: var(--ink); color: var(--paper); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+* { scrollbar-width: thin; scrollbar-color: #c4c4c4 transparent; }
+
+/* Mapa en escala de grises: el calor y las marcas destacan sobre las calles */
+.leaflet-tile-pane { filter: grayscale(1) contrast(.92) brightness(1.04); }
+.leaflet-container { font-family: var(--fuente); background: #e9e9e9; }
+.leaflet-container.marcando { cursor: crosshair; }
+.leaflet-bar { border: 0 !important; box-shadow: var(--sombra) !important; border-radius: 10px !important; overflow: hidden; }
+.leaflet-bar a { color: var(--ink) !important; border-bottom-color: var(--line) !important; }
+
+/* Marcadores A / B (viven dentro del DOM de Leaflet, por eso son globales) */
+.pin {
+  width: 36px; height: 36px; box-sizing: border-box; display: grid; place-items: center;
+  font: 700 15px/1 var(--fuente); border: 3px solid var(--paper); background: var(--ink); color: var(--paper);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .35); cursor: grab; transition: transform .18s var(--ease);
+}
+.pin.redondo { border-radius: 50%; }
+.pin.cuadrado { border-radius: 8px; }
+.pin.sugerido { background: var(--paper); color: var(--ink); border-color: var(--ink); border-style: dashed; }
+.pin.activo { transform: scale(1.15); box-shadow: 0 0 0 4px rgba(234, 88, 12, .55), 0 3px 8px rgba(0, 0, 0, .35); }
+.leaflet-dragging .pin { cursor: grabbing; }

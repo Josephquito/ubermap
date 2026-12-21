@@ -1,0 +1,50 @@
+{
+  "name": "uber-app",
+  "version": "0.0.0",
+  "scripts": {
+    "ng": "ng",
+    "start": "concurrently -k -n api,web \"npm:api\" \"ng serve --port 4200 --proxy-config proxy.conf.json\"",
+    "build": "ng build",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test",
+    "postinstall": "prisma generate",
+    "api": "tsx watch scripts/dev-api.ts",
+    "sembrar": "tsx scripts/sembrar.ts",
+    "db:migrar": "prisma migrate deploy",
+    "db:nueva": "prisma migrate dev"
+  },
+  "private": true,
+  "packageManager": "npm@11.9.0",
+  "dependencies": {
+    "@angular/common": "^21.2.0",
+    "@angular/compiler": "^21.2.0",
+    "@angular/core": "^21.2.0",
+    "@angular/forms": "^21.2.0",
+    "@angular/platform-browser": "^21.2.0",
+    "@angular/router": "^21.2.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "@prisma/adapter-neon": "^7.10.1",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "leaflet": "^1.9.4",
+    "leaflet.heat": "^1.0.1",
+    "pg": "^8.23.1",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^21.2.1",
+    "@angular/cli": "^21.2.1",
+    "@angular/compiler-cli": "^21.2.0",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@vercel/node": "^42.0.1",
+    "concurrently": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "prettier": "^3.8.1",
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.2"
+  }
+}

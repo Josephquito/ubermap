@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install",
+  "buildCommand": "prisma migrate deploy && ng build",
+  "outputDirectory": "dist/uber-app/browser",
+  "functions": { "api/**/*.ts": { "maxDuration": 60 } }
+}

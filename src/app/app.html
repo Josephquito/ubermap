@@ -1,0 +1,232 @@
+<div class="app">
+  <div id="mapa" role="application" aria-label="Mapa de Cuenca"></div>
+
+  @if (sesion() !== 'ok') {
+    <div class="entrada">
+      <form class="acceso" (submit)="$event.preventDefault(); entrar(pinTxt())">
+        <h1>Viajes en Cuenca</h1>
+        @switch (sesion()) {
+          @case ('login') {
+            <p>Ingresa el PIN de 6 dígitos.</p>
+            <input #pin class="pin-campo" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" pattern="[0-9]{6}"
+              aria-label="PIN de 6 dígitos" placeholder="••••••" [disabled]="pinEnviando()"
+              (input)="cambioPin(pin)" autofocus />
+            <p class="ayuda error" role="alert">{{ pinError() }}</p>
+            <button class="primario" type="submit" [disabled]="pinEnviando()">{{ pinEnviando() ? 'Verificando…' : 'Entrar' }}</button>
+          }
+          @case ('error') {
+            <p class="ayuda error">No se pudo cargar la información.</p>
+            <button class="primario" type="button" (click)="cargar()">Reintentar</button>
+          }
+          @default { <p>Cargando…</p> }
+        }
+      </form>
+    </div>
+  }
+
+  <aside class="side">
+    <header class="card head">
+      <div class="titulo">
+        <h1>Viajes en Cuenca</h1>
+        <span class="prog">{{ viajes().length }} viajes · {{ confirmadas() }} rutas confirmadas</span>
+      </div>
+      <div class="perfiles" role="group" aria-label="Perfil">
+        @for (p of perfiles(); track p.id) {
+          <button [class.on]="perfilSel() === p.id" (click)="elegirPerfil(p.id)">{{ p.nombre }}</button>
+        }
+        <button [class.on]="esTodos()" (click)="elegirPerfil('todos')">Todos</button>
+        <button class="salir texto" (click)="salir()">Salir</button>
+      </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" [attr.aria-selected]="vista() === 'calor'" (click)="irA('calor')">Mapa de calor</button>
+        <button role="tab" [attr.aria-selected]="vista() === 'marcar'" [class.apagado]="esTodos()" (click)="irA('marcar')" [title]="esTodos() ? 'Elige un perfil para marcar sus rutas' : ''">Marcar rutas</button>
+      </div>
+    </header>
+
+    @if (vista() === 'calor') {
+      <section class="card body">
+        <div class="controles">
+          <div class="seg" role="group" aria-label="Qué punto mostrar">
+            <button [class.on]="punto() === 'origen'" (click)="punto.set('origen')">Recogidas</button>
+            <button [class.on]="punto() === 'destino'" (click)="punto.set('destino')">Destinos</button>
+          </div>
+          <div class="seg" role="group" aria-label="Qué medir">
+            <button [class.on]="peso() === 'viajes'" (click)="peso.set('viajes')">Viajes</button>
+            <button [class.on]="peso() === 'ganancia'" (click)="peso.set('ganancia')">Ganancia</button>
+          </div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" [checked]="soloManual()" (change)="soloManual.set(!soloManual())" />
+          <span class="track"></span>
+          <span>Solo rutas con puntos marcados a mano</span>
+        </label>
+
+        @if (diaSel() !== null || horaSel() !== null) {
+          <div class="chip-filtro">
+            <span>
+              Filtrando:
+              @if (diaSel() !== null) { <b>{{ dias[diaSel()!] }}</b> }
+              @if (horaSel() !== null) { <b>{{ horaSel() }}:00 h</b> }
+            </span>
+            <button class="texto" (click)="limpiar()">Quitar filtro</button>
+          </div>
+        }
+
+        <dl class="stats">
+          <div><dt>$ por hora</dt><dd>{{ resumen().porHora | number: '1.2-2' }}</dd></div>
+          <div><dt>$ por km</dt><dd>{{ resumen().porKm | number: '1.2-2' }}</dd></div>
+          <div><dt>$ por viaje</dt><dd>{{ resumen().promedio | number: '1.2-2' }}</dd></div>
+          <div><dt>Viajes</dt><dd>{{ resumen().n }}</dd></div>
+          <div><dt>Ganado</dt><dd>{{ resumen().gan | number: '1.2-2' }}</dd></div>
+          <div><dt>Km · horas</dt><dd>{{ resumen().km | number: '1.0-0' }} · {{ resumen().h | number: '1.0-1' }}</dd></div>
+        </dl>
+
+        @if (esTodos() && perfiles().length > 1) {
+          <h2>Por perfil</h2>
+          <table>
+            <thead><tr><th>Perfil</th><th>Viajes</th><th>$</th><th>$/km</th><th>$/h</th></tr></thead>
+            <tbody>
+              @for (p of porPerfil(); track p.id) {
+                <tr><td>{{ p.nombre }}</td><td>{{ p.n }}</td><td>{{ p.gan | number: '1.2-2' }}</td><td>{{ p.porKm | number: '1.2-2' }}</td><td>{{ p.porHora | number: '1.2-2' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        }
+
+        <h2>Por día <small>toca una barra para filtrar el mapa</small></h2>
+        <div class="barras dias">
+          @for (d of porDia(); track $index) {
+            <button class="barra" [class.sel]="diaSel() === $index" (click)="toggleDia($index)"
+              [attr.aria-pressed]="diaSel() === $index"
+              [title]="d.n + ' viajes · ' + (d.porHora | number: '1.2-2') + ' $/h · ' + (d.porKm | number: '1.2-2') + ' $/km'">
+              <i [style.height.%]="(d.n / maxDia()) * 100"></i>
+              <span>{{ dias[$index] }}</span>
+              <em>{{ d.n ? (d.porHora | number: '1.0-0') : '–' }}</em>
+            </button>
+          }
+        </div>
+        <p class="nota">El número bajo cada día son los $ por hora.</p>
+
+        <h2>Por hora</h2>
+        <div class="barras horas">
+          @for (d of porHora(); track $index) {
+            <button class="barra" [class.sel]="horaSel() === $index" (click)="toggleHora($index)"
+              [attr.aria-pressed]="horaSel() === $index"
+              [title]="$index + ':00 · ' + d.n + ' viajes · ' + (d.porHora | number: '1.2-2') + ' $/h'">
+              <i [style.height.%]="(d.n / maxHora()) * 100"></i>
+              <span>{{ $index }}</span>
+            </button>
+          }
+        </div>
+        @if (sinFecha() > 0) {
+          <p class="nota aviso-txt">{{ sinFecha() }} viaje(s) sin fecha: cuentan en zonas y totales, no en día ni hora.</p>
+        }
+
+        <h2>Zonas de {{ punto() === 'origen' ? 'recogida' : 'destino' }}</h2>
+        <table>
+          <thead><tr><th>Zona</th><th>Viajes</th><th>$</th><th>$/km</th><th>$/h</th></tr></thead>
+          <tbody>
+            @for (z of porZona(); track z.zona) {
+              <tr>
+                <td>{{ z.zona }}</td><td>{{ z.n }}</td><td>{{ z.gan | number: '1.2-2' }}</td>
+                <td>{{ z.porKm | number: '1.2-2' }}</td><td>{{ z.porHora | number: '1.2-2' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    } @else {
+      <section class="card body lista-wrap">
+        <div class="seg ancho" role="group" aria-label="Filtrar viajes">
+          <button [class.on]="listaFiltro() === 'pendientes'" (click)="listaFiltro.set('pendientes')">Pendientes</button>
+          <button [class.on]="listaFiltro() === 'marcados'" (click)="listaFiltro.set('marcados')">Confirmadas</button>
+          <button [class.on]="listaFiltro() === 'todos'" (click)="listaFiltro.set('todos')">Todas</button>
+        </div>
+        <ul class="viajes">
+          @for (v of lista(); track v.id) {
+            <li>
+              <button class="viaje" [class.act]="editId() === v.id" (click)="empezar(v)">
+                <span class="estado" [class.ok]="confirmada(v)" aria-hidden="true">
+                  @if (confirmada(v)) {
+                    <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  }
+                </span>
+                <span class="datos">
+                  <b>{{ fechaCorta(v) }}</b>
+                  <small>{{ v.zona }} → {{ v.zonaDestino }}</small>
+                </span>
+                <span class="km">{{ v.km | number: '1.1-1' }} km</span>
+              </button>
+            </li>
+          } @empty {
+            <li class="vacio">
+              @if (listaFiltro() === 'pendientes') { Todo confirmado. No quedan rutas pendientes. }
+              @else { No hay rutas en esta lista. }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  </aside>
+
+  @if (vista() === 'marcar') {
+    @if (editando(); as v) {
+      <section class="sheet" aria-label="Marcar inicio y fin de la ruta">
+        <div class="sheet-head">
+          <div>
+            <b>{{ fechaCorta(v) }}</b>
+            <span>{{ v.km | number: '1.1-1' }} km · {{ v.duracionMin | number: '1.0-0' }} min · {{ v.ganancia | number: '1.2-2' }} $</span>
+          </div>
+          <button class="icono" (click)="cancelar()" aria-label="Cerrar sin guardar">
+            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+
+        <ol class="paradas">
+          <li>
+            <button class="parada" [class.on]="activo() === 'o'" (click)="activo.set('o')">
+              <span class="glifo redondo">A</span>
+              <span class="txt">
+                <small>Inicio · {{ estado('o') }}</small>
+                <b>{{ corto(v.origen) }}</b>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button class="parada" [class.on]="activo() === 'd'" (click)="activo.set('d')">
+              <span class="glifo cuadrado">B</span>
+              <span class="txt">
+                <small>Fin · {{ estado('d') }}</small>
+                <b>{{ corto(v.destino) }}</b>
+              </span>
+            </button>
+          </li>
+        </ol>
+
+        <p class="ayuda" [class.error]="error()" role="status">
+          @if (error()) { {{ error() }} }
+          @else if (sucio()) { Cambios sin guardar. Arrastra A o B para afinar y guarda cuando estés seguro. }
+          @else { Toca el mapa para colocar {{ activo() === 'o' ? 'el inicio (A)' : 'el fin (B)' }}. }
+        </p>
+
+        <div class="pie">
+          @if (sucio()) { <button class="secundario" (click)="restaurar()">Deshacer cambios</button> }
+          @else { <button class="secundario" (click)="cancelar()">Cerrar</button> }
+          <button class="primario" [disabled]="!puedeGuardar()" (click)="guardar()">
+            {{ guardando() ? 'Guardando…' : (confirmada(v) && !sucio() ? 'Ruta confirmada' : 'Guardar ruta') }}
+          </button>
+        </div>
+        @if (confirmada(v) && !sucio()) {
+          <button class="texto siguiente" (click)="siguiente()">Ir a la siguiente pendiente</button>
+        }
+      </section>
+    } @else {
+      <section class="sheet vacia">
+        <b>Elige un viaje de la lista</b>
+        <span>Colocarás el inicio y el fin en el mapa y guardas los dos puntos juntos.</span>
+      </section>
+    }
+  }
+
+  @if (aviso()) { <div class="toast" role="status">{{ aviso() }}</div> }
+</div>
