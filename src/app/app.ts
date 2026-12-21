@@ -69,7 +69,6 @@ export class App implements AfterViewInit {
   // --- mapa de calor ---
   punto = signal<'origen' | 'destino'>('origen');
   peso = signal<'viajes' | 'ganancia'>('viajes');
-  soloManual = signal(false);
   diaSel = signal<number | null>(null);
   horaSel = signal<number | null>(null);
 
@@ -156,7 +155,7 @@ export class App implements AfterViewInit {
   maxHora = computed(() => Math.max(1, ...this.porHora().map((d) => d.n)));
 
   constructor() {
-    effect(() => { this.mapaListo(); this.dibujar(this.filtrados(), this.punto(), this.peso(), this.soloManual(), this.vista()); });
+    effect(() => { this.mapaListo(); this.dibujar(this.filtrados(), this.punto(), this.peso(), this.vista()); });
     effect(() => { this.mapaListo(); this.pintarMarcadores(this.vista() === 'marcar' ? this.borrador() : null, this.activo()); });
     effect(() => { this.mapaListo(); this.pintarRuta(this.gpsOn() ? this.gpsPuntos() : []); });
   }
@@ -486,14 +485,13 @@ export class App implements AfterViewInit {
   }
 
   // ---------- pintado del mapa ----------
-  private dibujar(viajes: Viaje[], punto: 'origen' | 'destino', peso: 'viajes' | 'ganancia', soloManual: boolean, vista: string) {
+  private dibujar(viajes: Viaje[], punto: 'origen' | 'destino', peso: 'viajes' | 'ganancia', vista: string) {
     if (!this.mapa && !this.g) return;
     this.capa?.remove();
     this.capa = undefined;
     this.gOverlay?.setProps({ layers: [] });
     if (vista !== 'calor') return;
     const pts = viajes
-      .filter((v) => !soloManual || (punto === 'origen' ? v.manualO : v.manualD))
       .map((v) => (punto === 'origen' ? [v.oLat, v.oLon] : [v.dLat, v.dLon]).concat(peso === 'viajes' ? 1 : v.ganancia) as (number | null)[])
       .filter((p) => p[0] !== null && p[1] !== null) as [number, number, number][];
     if (!pts.length) return;
