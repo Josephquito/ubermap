@@ -256,12 +256,12 @@ export class App implements AfterViewInit {
 
   // ---------- mi ubicación ----------
   alternarYo() {
-    if (this.yoWatch !== null) {
-      navigator.geolocation.clearWatch(this.yoWatch);
+    if (this.yoWatch !== null || this.yo()) {
+      if (this.yoWatch !== null) navigator.geolocation.clearWatch(this.yoWatch);
       this.yoWatch = null; this.yo.set(null); this.yoBuscando.set(false); this.yoError.set(''); this.yoCentrado = false;
       return;
     }
-    if (!navigator.geolocation) { this.yoError.set('Este navegador no tiene ubicación.'); return; }
+    if (!navigator.geolocation) { this.usarUltimoOverland('Este navegador no tiene ubicación.'); return; }
     this.yoBuscando.set(true); this.yoError.set('');
     this.yoWatch = navigator.geolocation.watchPosition(
       (p) => {
@@ -271,12 +271,31 @@ export class App implements AfterViewInit {
       },
       (e) => {
         this.yoBuscando.set(false);
-        this.yoError.set(e.code === 1 ? 'Permiso de ubicación denegado. Actívalo en el navegador.' : 'No se pudo obtener tu ubicación.');
         if (this.yoWatch !== null) navigator.geolocation.clearWatch(this.yoWatch);
         this.yoWatch = null;
+        const motivo = e.code === 1
+          ? 'El navegador no tiene permiso de ubicación para este sitio (candado de la barra de direcciones → Ubicación → Permitir).'
+          : 'El navegador no pudo obtener tu ubicación (en Brave: Ajustes → Privacidad → "Usar servicios de Google para ubicación").';
+        this.usarUltimoOverland(motivo);
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
     );
+  }
+
+  /** Si el navegador no da la ubicación, se usa el último punto GPS recibido de Overland. */
+  private async usarUltimoOverland(motivo: string) {
+    try {
+      const r = await fetch(`/api/puntos?perfil=${encodeURIComponent(this.perfilSel())}`, { cache: 'no-store' });
+      const { ultimo } = (await r.json()) as { ultimo: { ts: string; lat: number; lon: number } | null };
+      const min = ultimo ? (Date.now() - new Date(ultimo.ts).getTime()) / 60000 : Infinity;
+      if (ultimo && min < 120) {
+        this.yo.set({ lat: ultimo.lat, lon: ultimo.lon, prec: 20 });
+        this.yoError.set(`${motivo} Mostrando tu última posición de Overland (hace ${Math.round(min)} min).`);
+        this.irAPunto(ultimo.lat, ultimo.lon, 14);
+        return;
+      }
+    } catch { /* sin red */ }
+    this.yoError.set(motivo);
   }
 
   centrarYo() { const y = this.yo(); if (y) this.irAPunto(y.lat, y.lon, 15); }
@@ -588,11 +607,11 @@ export class App implements AfterViewInit {
           data: pts,
           getPosition: (p) => [p[1], p[0]], // deck.gl usa [lon, lat]
           getWeight: (p) => p[2] / max,
-          radiusPixels: 90,
+          radiusPixels: 110,
           debounceTimeout: 300,
           intensity: 1,
-          threshold: 0.03,
-          colorRange: [[253, 230, 138], [251, 191, 36], [245, 158, 11], [234, 88, 12], [185, 28, 28], [127, 29, 29]],
+          threshold: 0.02,
+          colorRange: [[255, 214, 102, 0], [255, 196, 60, 60], [255, 150, 40, 110], [244, 100, 40, 150], [220, 50, 40, 180], [180, 20, 50, 205]], // transparente en el borde, como el mapa de Uber
           aggregation: 'SUM',
         })],
       });

@@ -24,8 +24,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       puntos = f.map((p) => ({ ts: p.ts.toISOString(), lat: p.lat, lon: p.lon, v: p.velocidad }));
     }
+    const u = await db.punto.findFirst({ where: { perfilId: perfil }, orderBy: { ts: 'desc' }, select: { ts: true, lat: true, lon: true } });
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ dias, puntos });
+    return res.status(200).json({ dias, puntos, ultimo: u ? { ts: u.ts.toISOString(), lat: u.lat, lon: u.lon } : null });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ error: 'Error del servidor.' });
