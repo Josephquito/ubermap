@@ -181,6 +181,10 @@ export class App implements AfterViewInit {
         zoom: 13,
         minZoom: 11,
         mapId: 'DEMO_MAP_ID',
+        renderingType: google.maps.RenderingType.RASTER, // el modo vectorial (3D, inclinación) pesa mucho y no se usa
+        tilt: 0,
+        headingInteractionEnabled: false,
+        tiltInteractionEnabled: false,
         clickableIcons: false,
         gestureHandling: 'greedy',
         mapTypeControl: true,
@@ -188,7 +192,7 @@ export class App implements AfterViewInit {
         fullscreenControl: false,
         restriction: { latLngBounds: { south: -3.1, north: -2.7, west: -79.25, east: -78.8 }, strictBounds: false },
       });
-      this.gOverlay = new GoogleMapsOverlay({ layers: [] });
+      this.gOverlay = new GoogleMapsOverlay({ layers: [], interleaved: false, useDevicePixels: 1 }) // 1x: en retina dibuja 4 veces menos píxeles;
       this.gOverlay.setMap(this.g);
       this.g.addListener('click', (e: google.maps.MapMouseEvent) => e.latLng && this.clicMapa(e.latLng.lat(), e.latLng.lng()));
       this.usaGoogle.set(true);
@@ -501,7 +505,8 @@ export class App implements AfterViewInit {
           data: pts,
           getPosition: (p) => [p[1], p[0]], // deck.gl usa [lon, lat]
           getWeight: (p) => p[2] / max,
-          radiusPixels: 40,
+          radiusPixels: 30,
+          debounceTimeout: 300,
           intensity: 1.5,
           threshold: 0.05,
           colorRange: [[253, 230, 138], [251, 191, 36], [245, 158, 11], [234, 88, 12], [185, 28, 28], [127, 29, 29]],
