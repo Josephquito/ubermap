@@ -9,6 +9,17 @@ import { db } from './_lib/db';
 export const config = { api: { bodyParser: { sizeLimit: '5mb' } } };
 
 const MAX_PRECISION_M = 100;
+// Filtro de ruido: parado, el GPS salta unos metros. Se descarta el punto si está a menos de MIN_DIST_M
+// del último guardado, va lento y pasó menos de MAX_GAP_S (así queda 1 punto por minuto aun detenido).
+const MIN_DIST_M = 15;
+const MAX_VEL_PARADO = 1.5; // m/s
+const MAX_GAP_S = 60;
+
+const distM = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+};
 
 const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 
@@ -24,7 +35,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!disp || !disp.activo) return res.status(401).json({ error: 'token-invalido' });
 
     const features: any[] = Array.isArray(req.body?.locations) ? req.body.locations : [];
-    const filas = [];
+    const filas: any[] = [];
     for (const f of features) {
       const c = f?.geometry?.coordinates;
       const p = f?.properties ?? {};
@@ -46,7 +57,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         bateria: num(p.battery_level),
       });
     }
-    if (filas.length) await db.punto.createMany({ data: filas, skipDuplicates: true });
+    // Orden cronológico y filtro de ruido contra el último punto guardado.
+    filas.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    const ultimo = await db.punto.findFirst({ where: { dispositivoId: disp.id }, orderBy: { ts: 'desc' }, select: { ts: true, lat: true, lon: true } });
+    let ref: { ts: Date; lat: number; lon: number } | null = ultimo;
+    const utiles = [];
+    for (const f of filas) {
+      const parado = ref && f.ts.getTime() >= ref.ts.getTime()
+        && (f.velocidad === null || f.velocidad < MAX_VEL_PARADO)
+        && distM(ref, f) < MIN_DIST_M
+        && f.ts.getTime() - ref.ts.getTime() < MAX_GAP_S * 1000;
+      if (parado) continue;
+      utiles.push(f);
+      ref = f;
+    }
+    if (utiles.length) await db.punto.createMany({ data: utiles, skipDuplicates: true });
     return res.status(200).json({ result: 'ok' });
   } catch (e) {
     console.error(e);
